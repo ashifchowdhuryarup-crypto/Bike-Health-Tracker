@@ -19,8 +19,12 @@ import {
   Edit2,
   Fuel,
   Gauge,
+  Share2,
+  Copy,
+  Check,
 } from 'lucide-react';
 import { usePWAInstall } from '../utils/usePWAInstall';
+import { trackAppEvent } from '../utils/analytics';
 
 interface SettingsModalProps {
   isOpen: boolean;
@@ -89,6 +93,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
 
   const { isInstallable, isInstalled, isIOS, install } = usePWAInstall();
   const [showPWAHelp, setShowPWAHelp] = useState(false);
+  const [linkCopied, setLinkCopied] = useState(false);
 
   const [octanePriceInput, setOctanePriceInput] = useState<string>((fuelPrices?.octane || 165).toString());
   const [petrolPriceInput, setPetrolPriceInput] = useState<string>((fuelPrices?.petrol || 155).toString());
@@ -177,6 +182,65 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
     };
     reader.readAsText(file);
     e.target.value = '';
+  };
+
+  const getShareUrl = () => {
+    if (typeof window === 'undefined') return 'https://bikehealthtracker-sepia.vercel.app';
+    return window.location.origin;
+  };
+
+  const copyShareLink = async () => {
+    const shareUrl = getShareUrl();
+    try {
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        await navigator.clipboard.writeText(shareUrl);
+      } else {
+        const textArea = document.createElement('textarea');
+        textArea.value = shareUrl;
+        textArea.style.position = 'fixed';
+        textArea.style.opacity = '0';
+        document.body.appendChild(textArea);
+        textArea.select();
+        document.execCommand('copy');
+        document.body.removeChild(textArea);
+      }
+      setLinkCopied(true);
+      trackAppEvent('app_shared', { method: 'copy_link' });
+      setStatusMessage({
+        type: 'success',
+        text: language === 'bn' ? 'অ্যাপের লিংক কপি হয়েছে! এখন যেকোনো জায়গায় পেস্ট করুন।' : 'App link copied! Paste anywhere to share.',
+      });
+      window.setTimeout(() => setLinkCopied(false), 2500);
+    } catch {
+      setStatusMessage({
+        type: 'error',
+        text: language === 'bn' ? 'লিংক কপি করা যায়নি' : 'Could not copy link',
+      });
+    }
+  };
+
+  const handleShareApp = async () => {
+    const shareUrl = getShareUrl();
+    const shareTitle = 'Bike Tracker';
+    const shareText =
+      language === 'bn'
+        ? 'মোটরসাইকেলের GPS রাইড, ফুয়েল মাইলেজ ও সার্ভিস রিমাইন্ডার ট্র্যাক করার দারুণ ফ্রি অ্যাপ — Bike Tracker! ট্রাই করে দেখতে পারেন:'
+        : 'Track motorcycle GPS rides, fuel mileage & service reminders for free with Bike Tracker:';
+
+    if (typeof navigator !== 'undefined' && typeof navigator.share === 'function') {
+      try {
+        await navigator.share({
+          title: shareTitle,
+          text: shareText,
+          url: shareUrl,
+        });
+        trackAppEvent('app_shared', { method: 'native_share' });
+        return;
+      } catch (err) {
+        if ((err as Error)?.name === 'AbortError') return;
+      }
+    }
+    await copyShareLink();
   };
 
   return (
@@ -597,6 +661,49 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 </p>
               </div>
             )}
+
+            {/* Share App */}
+            <div className="p-3.5 rounded-2xl bg-[#F6F7F4] dark:bg-white/[0.04] border border-black/[0.04] dark:border-white/[0.06]">
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2.5 min-w-0">
+                  <Share2 className="w-4 h-4 text-[#5C9E00] dark:text-[#A3EC38] shrink-0" />
+                  <div className="min-w-0">
+                    <span className="text-xs font-bold text-[#141912] dark:text-white block truncate">
+                      {language === 'bn' ? 'বন্ধুদের সাথে শেয়ার করুন' : 'Share Bike Tracker'}
+                    </span>
+                    <span className="text-[11px] text-[#6F766C] dark:text-slate-400 block truncate">
+                      {language === 'bn'
+                        ? 'WhatsApp, Messenger বা বাইক গ্রুপে পাঠান'
+                        : 'Send via WhatsApp, Messenger or link'}
+                    </span>
+                  </div>
+                </div>
+
+                <div className="flex items-center gap-1.5 shrink-0">
+                  <button
+                    type="button"
+                    onClick={copyShareLink}
+                    className="w-9 h-9 rounded-full bg-white dark:bg-[#0D110E] border border-black/[0.08] dark:border-white/[0.1] hover:bg-black/5 dark:hover:bg-white/10 text-[#141912] dark:text-slate-200 flex items-center justify-center transition active:scale-95"
+                    title={language === 'bn' ? 'লিংক কপি করুন' : 'Copy Link'}
+                    aria-label={language === 'bn' ? 'লিংক কপি করুন' : 'Copy Link'}
+                  >
+                    {linkCopied ? (
+                      <Check className="w-4 h-4 text-[#5C9E00] dark:text-[#A3EC38]" />
+                    ) : (
+                      <Copy className="w-3.5 h-3.5" />
+                    )}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleShareApp}
+                    className="px-3.5 py-2 rounded-full bg-[#141912] dark:bg-[#9AE62E] hover:opacity-90 text-white dark:text-[#141912] font-bold text-xs shadow-xs active:scale-95 transition flex items-center gap-1.5"
+                  >
+                    <Share2 className="w-3.5 h-3.5" />
+                    <span>{language === 'bn' ? 'শেয়ার' : 'Share'}</span>
+                  </button>
+                </div>
+              </div>
+            </div>
 
             {/* Fuel Prices */}
             <div className="p-3.5 rounded-2xl bg-[#F6F7F4] dark:bg-white/[0.04] space-y-2.5">

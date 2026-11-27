@@ -1,6 +1,8 @@
 import { createRoot } from 'react-dom/client';
 import { registerSW } from 'virtual:pwa-register';
+import { Analytics } from '@vercel/analytics/react';
 import App from './App.tsx';
+import { initAnalytics } from './utils/analytics';
 import './index.css';
 
 // Google Maps Platform Tier-1 runtime quota / auth failure detector (Case A Demo Key)
@@ -16,7 +18,15 @@ console.error = (...args: unknown[]) => {
   }
 };
 
-createRoot(document.getElementById('root')!).render(<App />);
+createRoot(document.getElementById('root')!).render(
+  <>
+    <App />
+    <Analytics />
+  </>
+);
+
+// Initialize optional GA4 & PWA install event tracking
+initAnalytics();
 
 // Register Workbox Service Worker seamlessly for PWA installability, icon updates & offline caching
 if (import.meta.env.PROD) {
