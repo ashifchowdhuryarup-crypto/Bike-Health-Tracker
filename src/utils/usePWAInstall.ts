@@ -60,11 +60,12 @@ export function usePWAInstall() {
             const res = await fetch(candidate, { method: 'HEAD', cache: 'no-store' });
             if (!res.ok) continue;
             const contentType = (res.headers.get('content-type') || '').toLowerCase();
-            // Ensure Vite/Vercel SPA fallback HTML isn't mistaken for a real APK file
-            if (!contentType.includes('text/html')) {
-              if (!cancelled) setApkUrl(candidate);
-              return;
-            }
+            const contentLength = Number(res.headers.get('content-length') || '0');
+            // Reject HTML pages or suspiciously tiny (<100 KB) fallback files
+            if (contentType.includes('text/html')) continue;
+            if (contentLength > 0 && contentLength < 100_000) continue;
+            if (!cancelled) setApkUrl(candidate);
+            return;
           } catch {
             // Try next candidate
           }
