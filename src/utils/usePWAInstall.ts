@@ -6,7 +6,11 @@ interface BeforeInstallPromptEvent extends Event {
   userChoice: Promise<{ outcome: 'accepted' | 'dismissed'; platform: string }>;
 }
 
-const DEFAULT_LOCAL_APK_PATH = '/bike-tracker.apk';
+const LOCAL_APK_CANDIDATES = [
+  '/bike-tracker.apk',
+  '/Bike%20Tracker.apk',
+  '/Bike-Tracker.apk',
+];
 
 function getConfiguredApkUrl(): string | null {
   const envUrl = (import.meta.env.VITE_APK_DOWNLOAD_URL as string | undefined)?.trim();
@@ -45,22 +49,27 @@ export function usePWAInstall() {
     setIsAndroid(androidDevice);
     setIsInAppBrowser(inApp);
 
-    // If no external VITE_APK_DOWNLOAD_URL is configured, check if /bike-tracker.apk exists in public/
+    // If no external VITE_APK_DOWNLOAD_URL is configured, check if a local APK exists in public/
     const envApk = getConfiguredApkUrl();
     if (!envApk && !isStandalone && !iosDevice) {
       let cancelled = false;
-      fetch(DEFAULT_LOCAL_APK_PATH, { method: 'HEAD', cache: 'no-store' })
-        .then((res) => {
-          if (cancelled || !res.ok) return;
-          const contentType = (res.headers.get('content-type') || '').toLowerCase();
-          // Ensure Vite/Vercel SPA fallback HTML isn't mistaken for a real APK file
-          if (!contentType.includes('text/html')) {
-            setApkUrl(DEFAULT_LOCAL_APK_PATH);
+      (async () => {
+        for (const candidate of LOCAL_APK_CANDIDATES) {
+          if (cancelled) return;
+          try {
+            const res = await fetch(candidate, { method: 'HEAD', cache: 'no-store' });
+            if (!res.ok) continue;
+            const contentType = (res.headers.get('content-type') || '').toLowerCase();
+            // Ensure Vite/Vercel SPA fallback HTML isn't mistaken for a real APK file
+            if (!contentType.includes('text/html')) {
+              if (!cancelled) setApkUrl(candidate);
+              return;
+            }
+          } catch {
+            // Try next candidate
           }
-        })
-        .catch(() => {
-          // No local APK present; fall back gracefully to PWA install / Chrome intent
-        });
+        }
+      })();
       return () => {
         cancelled = true;
       };
