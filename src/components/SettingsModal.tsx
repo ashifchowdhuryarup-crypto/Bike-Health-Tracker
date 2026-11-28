@@ -91,7 +91,17 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
     onConfirm: () => void;
   } | null>(null);
 
-  const { isInstallable, isInstalled, isIOS, install } = usePWAInstall();
+  const {
+    isInstallable,
+    isInstalled,
+    isIOS,
+    isAndroid,
+    isInAppBrowser,
+    isApkAvailable,
+    install,
+    downloadApk,
+    openInChrome,
+  } = usePWAInstall();
   const [showPWAHelp, setShowPWAHelp] = useState(false);
   const [linkCopied, setLinkCopied] = useState(false);
 
@@ -606,7 +616,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               </button>
             </div>
 
-            {/* PWA Install */}
+            {/* PWA / APK Install */}
             <div className="flex items-center justify-between p-3.5 rounded-2xl bg-[#EEF9DA]/70 dark:bg-[#1E2B14] border border-[#C6EA7E]/70 dark:border-[#9AE62E]/20">
               <div className="flex items-center gap-2.5">
                 <Download className="w-4 h-4 text-[#5C9E00] dark:text-[#A3EC38]" />
@@ -617,6 +627,8 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                   <span className="text-[11px] text-[#3F4A39] dark:text-[#CBE795]">
                     {isInstalled
                       ? (language === 'bn' ? 'অলরেডি ইনস্টল করা আছে' : 'Already installed')
+                      : isAndroid && isApkAvailable
+                      ? (language === 'bn' ? 'সরাসরি Android APK ডাউনলোড ও ইনস্টল' : 'Direct Android APK download')
                       : (language === 'bn' ? 'হোম স্ক্রিনে সরাসরি অ্যাপের মতো রাখুন' : 'Add to mobile home screen')}
                   </span>
                 </div>
@@ -626,16 +638,32 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 <button
                   type="button"
                   onClick={async () => {
-                    if (isInstallable) {
+                    if (isAndroid && isApkAvailable && (isInAppBrowser || !isInstallable)) {
+                      downloadApk();
+                      setStatusMessage({
+                        type: 'success',
+                        text:
+                          language === 'bn'
+                            ? 'Bike-Tracker.apk ডাউনলোড শুরু হয়েছে — ডাউনলোড শেষে ফাইলটিতে ট্যাপ করে Install চাপুন।'
+                            : 'Downloading Bike-Tracker.apk — tap the downloaded file to install.',
+                      });
+                    } else if (isInstallable) {
                       await install();
+                    } else if (isAndroid && isInAppBrowser) {
+                      openInChrome();
+                      setShowPWAHelp(true);
                     } else {
                       setShowPWAHelp(true);
                     }
                   }}
-                  className="px-3.5 py-2 rounded-full bg-[#9AE62E] hover:bg-[#8CD825] text-[#141912] font-bold text-xs shadow-xs active:scale-95 transition flex items-center gap-1"
+                  className="px-3.5 py-2 rounded-full bg-[#9AE62E] hover:bg-[#8CD825] text-[#141912] font-bold text-xs shadow-xs active:scale-95 transition flex items-center gap-1 shrink-0"
                 >
                   <Download className="w-3 h-3" />
-                  <span>{language === 'bn' ? 'ইনস্টল' : 'Install'}</span>
+                  <span>
+                    {isAndroid && isApkAvailable && (isInAppBrowser || !isInstallable)
+                      ? (language === 'bn' ? 'APK ডাউনলোড' : 'Get APK')
+                      : (language === 'bn' ? 'ইনস্টল' : 'Install')}
+                  </span>
                 </button>
               )}
             </div>

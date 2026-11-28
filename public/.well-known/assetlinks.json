@@ -1,0 +1,14 @@
+[
+  {
+    "relation": [
+      "delegate_permission/common.handle_all_urls"
+    ],
+    "target": {
+      "namespace": "android_app",
+      "package_name": "app.vercel.bikehealthtracker_sepia.twa",
+      "sha256_cert_fingerprints": [
+        "74:BE:D8:1F:C1:D2:60:CC:62:81:A3:2E:52:0C:6E:BB:62:95:C2:FD:D6:7B:E5:F3:16:DB:73:28:E8:42:85:2F"
+      ]
+    }
+  }
+]
