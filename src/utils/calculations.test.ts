@@ -191,9 +191,9 @@ test('calculateMonthlyReports aggregates month totals and cost per km', () => {
   assert.equal(oct.fuelCost, 2500);
   assert.equal(oct.serviceCost, 750);
   assert.equal(oct.totalCost, 3250);
-  assert.equal(oct.totalKm, 800); // 10800 - 10000 baseline
-  assert.equal(oct.avgMileage, 40.0); // 800 / 20 = 40
-  assert.equal(oct.costPerKm, 4.06); // 3250 / 800 = 4.0625 rounded to 4.06
+  assert.equal(oct.totalKm, 400); // 10800 - 10400 verified full-tank-to-full-tank span
+  assert.equal(oct.avgMileage, 40.0); // 400 / 10L = 40
+  assert.equal(oct.costPerKm, 5.0); // (1250 consumed fuel + 750 service) / 400 = 5.00
 });
 
 test('calculateMonthlyReports accurately computes Gixxer user scenario (8850 to 8995 km)', () => {
@@ -431,5 +431,89 @@ test('calculateMonthlyReports and calculateLifetimeStats do not divide historica
   assert.equal(lifetime.totalFuelCost, 0);
   assert.equal(lifetime.costPerKm, 0, 'Must not show 330 BDT/km when user has logged zero fuel');
 });
+
+test('first-ever full tank fill (9159 km, 10.06 L) acts strictly as baseline and does not fabricate 31.4 km/L from prior odometer', () => {
+  const bike: Bike = {
+    id: 'b_gixxer_real',
+    name: 'Gixxer monoton',
+    model: '155cc',
+    initialOdometer: 8843,
+    currentOdometer: 9159,
+    createdAt: '2026-11-01',
+  };
+
+  const firstFullFill: FuelEntry[] = [
+    {
+      id: 'f_first',
+      bikeId: 'b_gixxer_real',
+      date: '2026-11-29',
+      odometer: 9159,
+      litres: 10.06,
+      totalPrice: 1660,
+      isFullTank: true,
+    },
+  ];
+
+  const rides: RideRecord[] = [
+    {
+      id: 'r1',
+      bikeId: 'b_gixxer_real',
+      date: '2026-11-28',
+      startTime: '2026-11-28T08:00:00.000Z',
+      endTime: '2026-11-28T09:00:00.000Z',
+      distanceKm: 52.46,
+      durationSec: 3600,
+      avgSpeedKmh: 26,
+      maxSpeedKmh: 55,
+      startLocation: { lat: 23.75, lng: 90.39 },
+      endLocation: { lat: 23.85, lng: 90.41 },
+      route: [],
+      odometerBefore: 9106.54,
+      odometerAfter: 9159,
+      odometerApplied: true,
+      createdAt: '2026-11-28T09:00:00.000Z',
+    },
+  ];
+
+  const monthly1 = calculateMonthlyReports(firstFullFill, [], bike, rides);
+  assert.equal(monthly1.length, 1);
+  assert.equal(monthly1[0].fuelCost, 1660);
+  assert.equal(monthly1[0].totalLitres, 10.06);
+  assert.equal(monthly1[0].totalKm, 52.46, 'Must show real GPS ride km, not fake 316 km prior distance');
+  assert.equal(monthly1[0].avgMileage, 0, 'First full tank must show 0 (-) until 2nd full tank');
+  assert.equal(monthly1[0].costPerKm, 0, 'First full tank must not show fabricated cost per km');
+
+  const lifetime1 = calculateLifetimeStats(bike, firstFullFill, [], rides);
+  assert.equal(lifetime1.avgMileage, 0);
+  assert.equal(lifetime1.costPerKm, 0);
+  assert.equal(lifetime1.totalFuelCost, 1660);
+
+  // Now user rides 450 km and fills 2nd full tank (10.0 L at 9609 km)
+  const twoFullFills: FuelEntry[] = [
+    ...firstFullFill,
+    {
+      id: 'f_second',
+      bikeId: 'b_gixxer_real',
+      date: '2026-12-10',
+      odometer: 9609,
+      litres: 10.0,
+      totalPrice: 1650,
+      isFullTank: true,
+    },
+  ];
+  const bikeAfter2nd = { ...bike, currentOdometer: 9609 };
+
+  const monthly2 = calculateMonthlyReports(twoFullFills, [], bikeAfter2nd, rides);
+  const dec = monthly2.find((m) => m.monthKey === '2026-12');
+  assert.ok(dec);
+  assert.equal(dec.totalKm, 450);
+  assert.equal(dec.avgMileage, 45.0, '2nd full tank computes exact 450 / 10 = 45.0 km/L');
+  assert.equal(dec.costPerKm, 3.67, '1650 / 450 = 3.67 BDT/km');
+
+  const lifetime2 = calculateLifetimeStats(bikeAfter2nd, twoFullFills, [], rides);
+  assert.equal(lifetime2.avgMileage, 45.0);
+  assert.equal(lifetime2.costPerKm, 3.67);
+});
+
 
 

@@ -286,15 +286,23 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
                 </span>
               </div>
 
-              <div className="mt-4 flex items-baseline gap-1.5 flex-wrap">
-                <span className="text-[24px] font-extrabold tabular-nums text-[#141912] dark:text-white leading-none">
-                  {thisMonthReport && thisMonthReport.avgMileage > 0
-                    ? formatNumber(thisMonthReport.avgMileage, language, numberFormat, 1)
-                    : '-'}
-                </span>
-                <span className="text-xs font-medium text-[#6F766C] dark:text-slate-400">
-                  {t.kmPerLitre}
-                </span>
+              <div className="mt-4">
+                <div className="flex items-baseline gap-1.5 flex-wrap">
+                  <span className="text-[24px] font-extrabold tabular-nums text-[#141912] dark:text-white leading-none">
+                    {thisMonthReport && thisMonthReport.avgMileage > 0
+                      ? formatNumber(thisMonthReport.avgMileage, language, numberFormat, 1)
+                      : '-'}
+                  </span>
+                  <span className="text-xs font-medium text-[#6F766C] dark:text-slate-400">
+                    {t.kmPerLitre}
+                  </span>
+                </div>
+                {(!thisMonthReport || thisMonthReport.avgMileage === 0) &&
+                  fuelEntries.filter((f) => f.isFullTank).length === 1 && (
+                    <p className="text-[10px] font-medium text-[#6F766C] dark:text-slate-400 mt-1 leading-tight">
+                      {language === 'bn' ? '২য় ফুল ট্যাঙ্কে হিসাব হবে' : 'Needs 2nd full tank'}
+                    </p>
+                  )}
               </div>
             </button>
 
