@@ -217,15 +217,27 @@ const MONTH_NAMES_BN = [
 ];
 
 /**
+ * Returns valid distance ridden since initial bike setup (currentOdometer - initialOdometer).
+ * Strictly requires initialOdometer > 0 so uninitialized bikes (initialOdometer === 0)
+ * never report their raw odometer reading as distance ridden.
+ */
+function getValidOdometerSpanKm(bike: Bike, extraMaxOdo: number = 0): number {
+  if (!bike || bike.initialOdometer <= 0) return 0;
+  const maxOdo = Math.max(bike.currentOdometer || 0, extraMaxOdo || 0);
+  if (maxOdo < bike.initialOdometer) return 0;
+  return roundKm2(maxOdo - bike.initialOdometer);
+}
+
+/**
  * Calculates monthly aggregation reports:
  * - Month
- * - Total km ridden
+ * - Total km ridden (includes GPS rides, fuel odometer spans, and manual Update Odo increases)
  * - Total litres of fuel
- * - Average km/l (total km / total litres)
+ * - Average km/l (strictly from verified fill-to-fill / full-tank-to-full-tank intervals)
  * - Total fuel cost (৳)
  * - Total service cost (৳)
  * - Total money spent
- * - Cost per km (total money spent / total km)
+ * - Cost per km (strictly from verified fuel intervals, never fabricated on 0 or 1 fill)
  */
 export function calculateMonthlyReports(
   fuelEntries: FuelEntry[],
@@ -243,28 +255,40 @@ export function calculateMonthlyReports(
     }
   >();
 
-  for (const f of fuelEntries) {
-    const key = f.date.substring(0, 7); // YYYY-MM
+  const ensureMonth = (key: string) => {
     if (!monthMap.has(key)) {
       monthMap.set(key, { fuelEntries: [], serviceLogs: [], rides: [] });
     }
+  };
+
+  for (const f of fuelEntries) {
+    const key = f.date.substring(0, 7); // YYYY-MM
+    ensureMonth(key);
     monthMap.get(key)!.fuelEntries.push(f);
   }
 
   for (const s of serviceLogs) {
     const key = s.date.substring(0, 7);
-    if (!monthMap.has(key)) {
-      monthMap.set(key, { fuelEntries: [], serviceLogs: [], rides: [] });
-    }
+    ensureMonth(key);
     monthMap.get(key)!.serviceLogs.push(s);
   }
 
   for (const r of rideHistory) {
     const key = r.date.substring(0, 7);
-    if (!monthMap.has(key)) {
-      monthMap.set(key, { fuelEntries: [], serviceLogs: [], rides: [] });
-    }
+    ensureMonth(key);
     monthMap.get(key)!.rides.push(r);
+  }
+
+  const maxFuelOdo = fuelEntries.length > 0 ? Math.max(...fuelEntries.map((f) => f.odometer)) : 0;
+  const odoSpanKm = getValidOdometerSpanKm(bike, maxFuelOdo);
+
+  // Ensure manual odometer updates appear in the month they occurred (or current month if no logs exist yet)
+  if (odoSpanKm > 0) {
+    if (bike.lastOdometerUpdatedAt && bike.lastOdometerUpdatedAt.length >= 7) {
+      ensureMonth(bike.lastOdometerUpdatedAt.substring(0, 7));
+    } else if (monthMap.size === 0) {
+      ensureMonth(getLocalDateString().substring(0, 7));
+    }
   }
 
   // Sort entries chronologically to determine odometer spans
@@ -273,10 +297,17 @@ export function calculateMonthlyReports(
     return new Date(a.date).getTime() - new Date(b.date).getTime();
   });
 
-  const sortedMonthKeys = Array.from(monthMap.keys()).sort().reverse();
-  const reports: MonthlyReport[] = [];
+  // Process months oldest -> newest so cumulative odometer span is allocated without double counting
+  const chronologicalMonthKeys = Array.from(monthMap.keys()).sort();
+  const latestMonthKey =
+    chronologicalMonthKeys.length > 0
+      ? chronologicalMonthKeys[chronologicalMonthKeys.length - 1]
+      : null;
 
-  for (const monthKey of sortedMonthKeys) {
+  const chronologicalReports: MonthlyReport[] = [];
+  let cumulativeAccountedKm = 0;
+
+  for (const monthKey of chronologicalMonthKeys) {
     const [yearStr, monthStr] = monthKey.split('-');
     const monthIndex = parseInt(monthStr, 10) - 1;
     const year = parseInt(yearStr, 10);
@@ -304,6 +335,12 @@ export function calculateMonthlyReports(
 
       // Look for the last entry prior to this month to get a real prior fuel baseline
       const priorEntries = allChronological.filter((f) => f.date < `${monthKey}-01`);
+
+      // Odometer distance ridden from initial bike setup up through this first fuel month
+      const initialToMonthMaxKm =
+        priorEntries.length === 0 && bike.initialOdometer > 0 && monthMaxOdo >= bike.initialOdometer
+          ? Math.max(0, roundKm2(monthMaxOdo - bike.initialOdometer - cumulativeAccountedKm))
+          : 0;
 
       // Compute full-tank-to-full-tank totals for full-tank fills completed inside this month
       const allUpToMonthEnd = allChronological.filter((f) => f.date.substring(0, 7) <= monthKey);
@@ -343,7 +380,7 @@ export function calculateMonthlyReports(
           priorEntries.length > 0
             ? Math.max(0, roundKm2(monthMaxOdo - priorEntries[priorEntries.length - 1].odometer))
             : Math.max(0, roundKm2(monthMaxOdo - monthMinOdo));
-        totalKm = Math.max(monthGpsKm, fullSpanKm, spanOdoKm);
+        totalKm = Math.max(monthGpsKm, fullSpanKm, spanOdoKm, initialToMonthMaxKm);
         avgMileage = Math.round((fullSpanKm / fullSpanLitres) * 10) / 10;
         costPerKm = Math.round(((fullSpanFuelCost + serviceCost) / fullSpanKm) * 100) / 100;
       } else if (!hasAnyFullTank && priorEntries.length > 0) {
@@ -356,7 +393,7 @@ export function calculateMonthlyReports(
       } else if (!hasAnyFullTank && fuels.length > 1) {
         // Partial-only history with 2+ fills inside this month (1st fill is baseline)
         const fuelSpanKm = Math.max(0, roundKm2(monthMaxOdo - monthMinOdo));
-        totalKm = Math.max(monthGpsKm, fuelSpanKm);
+        totalKm = Math.max(monthGpsKm, fuelSpanKm, initialToMonthMaxKm);
         const consumedEntries = fuels.slice(1);
         const consumedLitres = consumedEntries.reduce((acc, f) => acc + (f.litres || 0), 0);
         const consumedFuelCost = consumedEntries.reduce((acc, f) => acc + (f.totalPrice || 0), 0);
@@ -371,7 +408,7 @@ export function calculateMonthlyReports(
             : fuels.length > 1
             ? Math.max(0, roundKm2(monthMaxOdo - monthMinOdo))
             : 0;
-        totalKm = Math.max(monthGpsKm, spanOdoKm);
+        totalKm = Math.max(monthGpsKm, spanOdoKm, initialToMonthMaxKm);
         avgMileage = 0;
         costPerKm = 0;
       }
@@ -380,7 +417,17 @@ export function calculateMonthlyReports(
       costPerKm = 0;
     }
 
-    reports.push({
+    // Attribute any remaining manual odometer increase (via Update Odo) to the latest active month
+    if (monthKey === latestMonthKey && odoSpanKm > 0) {
+      const remainingOdoKm = Math.max(0, roundKm2(odoSpanKm - cumulativeAccountedKm));
+      if (remainingOdoKm > totalKm) {
+        totalKm = remainingOdoKm;
+      }
+    }
+
+    cumulativeAccountedKm = roundKm2(cumulativeAccountedKm + totalKm);
+
+    chronologicalReports.push({
       monthKey,
       monthNameEn: `${MONTH_NAMES_EN[monthIndex]} ${year}`,
       monthNameBn: `${MONTH_NAMES_BN[monthIndex]} ${year}`,
@@ -394,7 +441,7 @@ export function calculateMonthlyReports(
     });
   }
 
-  return reports;
+  return chronologicalReports.reverse();
 }
 
 /**
@@ -409,11 +456,12 @@ export function calculateLifetimeStats(
   const totalServiceCost = serviceLogs.reduce((sum, s) => sum + (s.cost || 0), 0);
   const totalGpsRideKm = roundKm2(rideHistory.reduce((sum, r) => sum + (r.distanceKm || 0), 0));
 
-  // If no fuel entries exist, tracked distance comes from GPS rides
+  // If no fuel entries exist, tracked distance includes GPS rides and manual odometer span
   if (!fuelEntries || fuelEntries.length === 0) {
+    const odoSpanKm = getValidOdometerSpanKm(bike);
     return {
       currentOdo: bike.currentOdometer,
-      totalDistance: totalGpsRideKm,
+      totalDistance: Math.max(totalGpsRideKm, odoSpanKm),
       totalFuelCost: 0,
       totalLitres: 0,
       totalServiceCost,
@@ -428,25 +476,26 @@ export function calculateLifetimeStats(
     return new Date(a.date).getTime() - new Date(b.date).getTime();
   });
 
+  const maxFuelOdo = sorted[sorted.length - 1].odometer;
   const currentOdo = Math.max(
     bike.currentOdometer,
-    ...sorted.map((f) => f.odometer),
+    maxFuelOdo,
     bike.initialOdometer
   );
+  const odoSpanKm = getValidOdometerSpanKm(bike, maxFuelOdo);
 
   const totalFuelCost = sorted.reduce((sum, f) => sum + (f.totalPrice || 0), 0);
   const totalLitres = Math.round(sorted.reduce((sum, f) => sum + (f.litres || 0), 0) * 100) / 100;
   const totalCost = totalFuelCost + totalServiceCost;
 
-  let totalDistance = totalGpsRideKm;
+  let totalDistance = Math.max(totalGpsRideKm, odoSpanKm);
   let avgMileage = 0;
   let costPerKm = 0;
 
   if (sorted.length > 1) {
     const minOdo = sorted[0].odometer;
-    const maxOdo = sorted[sorted.length - 1].odometer;
-    const fuelSpanKm = Math.max(0, roundKm2(maxOdo - minOdo));
-    totalDistance = Math.max(totalGpsRideKm, fuelSpanKm);
+    const fuelSpanKm = Math.max(0, roundKm2(maxFuelOdo - minOdo));
+    totalDistance = Math.max(totalGpsRideKm, fuelSpanKm, odoSpanKm);
 
     const hasAnyFullTank = sorted.some((f) => f.isFullTank);
 

@@ -35,6 +35,10 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
 
   const alert = checkMileageDropAlert(fuelEntries);
   const lifetime = calculateLifetimeStats(bike, fuelEntries, serviceLogs, rideHistory);
+  const totalGpsKm = Math.round(
+    rideHistory.reduce((sum, r) => sum + (r.distanceKm || 0), 0) * 100
+  ) / 100;
+  const hasOnlyFirstFullTank = fuelEntries.filter((f) => f.isFullTank).length === 1;
 
   // Prepare last 7 full-tank mileage points in chronological order
   const chartData = [...fuelEntries]
@@ -286,13 +290,20 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
               ))}
             </svg>
 
-            <div className="flex items-baseline gap-1 flex-wrap">
-              <span className="text-xl font-extrabold tabular-nums text-[#141912] dark:text-white leading-none">
-                {formatOdometer(lifetime.totalDistance, language, numberFormat)}
-              </span>
-              <span className="text-[11px] font-medium text-[#6F766C] dark:text-slate-400">
-                {t.km}
-              </span>
+            <div>
+              <div className="flex items-baseline gap-1 flex-wrap">
+                <span className="text-xl font-extrabold tabular-nums text-[#141912] dark:text-white leading-none">
+                  {formatOdometer(lifetime.totalDistance, language, numberFormat)}
+                </span>
+                <span className="text-[11px] font-medium text-[#6F766C] dark:text-slate-400">
+                  {t.km}
+                </span>
+              </div>
+              {totalGpsKm > 0 && lifetime.totalDistance > totalGpsKm && (
+                <p className="text-[10px] font-medium text-[#6F766C] dark:text-slate-400 mt-1 tabular-nums">
+                  GPS: {formatOdometer(totalGpsKm, language, numberFormat)} {t.km}
+                </p>
+              )}
             </div>
           </div>
 
@@ -334,7 +345,13 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
               </div>
               {lifetime.costPerKm === 0 && (
                 <p className="text-[10px] font-medium text-[#6F766C] dark:text-slate-400 mt-1">
-                  {language === 'bn' ? 'ফুয়েল এন্ট্রি যোগ করলে দেখাবে' : 'Add fuel logs to calculate'}
+                  {hasOnlyFirstFullTank
+                    ? language === 'bn'
+                      ? '২য় ফুল ট্যাঙ্কে হিসাব হবে'
+                      : 'Needs 2nd full tank'
+                    : language === 'bn'
+                    ? 'ফুয়েল এন্ট্রি যোগ করলে দেখাবে'
+                    : 'Add fuel logs to calculate'}
                 </p>
               )}
             </div>

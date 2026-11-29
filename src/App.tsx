@@ -515,8 +515,11 @@ export default function App() {
 
     if (clearPriorFuel) {
       bikeUpdates.odometerResetAt = undefined;
+      bikeUpdates.lastOdometerUpdatedAt = undefined;
     } else if (newOdometer < oldOdo && hasFuelAboveNewOdo) {
       bikeUpdates.odometerResetAt = nowIso;
+    } else if (newOdometer > oldOdo && updatedInitialOdo < newOdometer) {
+      bikeUpdates.lastOdometerUpdatedAt = todayStr;
     }
 
     handleUpdateBike(activeBike.id, bikeUpdates);

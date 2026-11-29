@@ -7,6 +7,7 @@ export interface Bike {
   currentOdometer: number;
   createdAt: string;
   odometerResetAt?: string;
+  lastOdometerUpdatedAt?: string; // YYYY-MM-DD of latest manual forward odometer update
 }
 
 export interface FuelPriceSettings {

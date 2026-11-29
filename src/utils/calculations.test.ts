@@ -191,8 +191,8 @@ test('calculateMonthlyReports aggregates month totals and cost per km', () => {
   assert.equal(oct.fuelCost, 2500);
   assert.equal(oct.serviceCost, 750);
   assert.equal(oct.totalCost, 3250);
-  assert.equal(oct.totalKm, 400); // 10800 - 10400 verified full-tank-to-full-tank span
-  assert.equal(oct.avgMileage, 40.0); // 400 / 10L = 40
+  assert.equal(oct.totalKm, 800); // Full bike odometer distance ridden (10000 -> 10800)
+  assert.equal(oct.avgMileage, 40.0); // 400 / 10L = 40 (strictly verified full-tank span)
   assert.equal(oct.costPerKm, 5.0); // (1250 consumed fuel + 750 service) / 400 = 5.00
 });
 
@@ -479,11 +479,12 @@ test('first-ever full tank fill (9159 km, 10.06 L) acts strictly as baseline and
   assert.equal(monthly1.length, 1);
   assert.equal(monthly1[0].fuelCost, 1660);
   assert.equal(monthly1[0].totalLitres, 10.06);
-  assert.equal(monthly1[0].totalKm, 52.46, 'Must show real GPS ride km, not fake 316 km prior distance');
+  assert.equal(monthly1[0].totalKm, 316, 'Total monthly distance reflects full odometer span (9159 - 8843 = 316 km)');
   assert.equal(monthly1[0].avgMileage, 0, 'First full tank must show 0 (-) until 2nd full tank');
   assert.equal(monthly1[0].costPerKm, 0, 'First full tank must not show fabricated cost per km');
 
   const lifetime1 = calculateLifetimeStats(bike, firstFullFill, [], rides);
+  assert.equal(lifetime1.totalDistance, 316, 'Lifetime total distance reflects full odometer span (316 km)');
   assert.equal(lifetime1.avgMileage, 0);
   assert.equal(lifetime1.costPerKm, 0);
   assert.equal(lifetime1.totalFuelCost, 1660);
@@ -504,15 +505,112 @@ test('first-ever full tank fill (9159 km, 10.06 L) acts strictly as baseline and
   const bikeAfter2nd = { ...bike, currentOdometer: 9609 };
 
   const monthly2 = calculateMonthlyReports(twoFullFills, [], bikeAfter2nd, rides);
+  const nov2 = monthly2.find((m) => m.monthKey === '2026-11');
   const dec = monthly2.find((m) => m.monthKey === '2026-12');
+  assert.ok(nov2);
   assert.ok(dec);
+  assert.equal(nov2.totalKm, 316);
   assert.equal(dec.totalKm, 450);
   assert.equal(dec.avgMileage, 45.0, '2nd full tank computes exact 450 / 10 = 45.0 km/L');
   assert.equal(dec.costPerKm, 3.67, '1650 / 450 = 3.67 BDT/km');
 
   const lifetime2 = calculateLifetimeStats(bikeAfter2nd, twoFullFills, [], rides);
+  assert.equal(lifetime2.totalDistance, 766, 'Lifetime distance sums Nov (316) + Dec (450) = 766 km');
   assert.equal(lifetime2.avgMileage, 45.0);
   assert.equal(lifetime2.costPerKm, 3.67);
+});
+
+test('manual Update Odo immediately increases Total Distance and Monthly Ride without fabricating mileage', () => {
+  // Case 1: User has 1 baseline fuel fill at 9159 km and manually updates odometer to 9200 km (+41 km)
+  const bikeSameMonth: Bike = {
+    id: 'b_manual',
+    name: 'Gixxer monoton',
+    model: '155cc',
+    initialOdometer: 8843,
+    currentOdometer: 9200,
+    createdAt: '2026-11-01',
+    lastOdometerUpdatedAt: '2026-11-30',
+  };
+
+  const oneFill: FuelEntry[] = [
+    {
+      id: 'f1',
+      bikeId: 'b_manual',
+      date: '2026-11-29',
+      odometer: 9159,
+      litres: 10.06,
+      totalPrice: 1660,
+      isFullTank: true,
+    },
+  ];
+
+  const rides: RideRecord[] = [
+    {
+      id: 'r1',
+      bikeId: 'b_manual',
+      date: '2026-11-28',
+      startTime: '2026-11-28T08:00:00.000Z',
+      endTime: '2026-11-28T09:00:00.000Z',
+      distanceKm: 52.46,
+      durationSec: 3600,
+      avgSpeedKmh: 26,
+      maxSpeedKmh: 55,
+      startLocation: { lat: 23.75, lng: 90.39 },
+      endLocation: { lat: 23.85, lng: 90.41 },
+      route: [],
+      odometerBefore: 9106.54,
+      odometerAfter: 9159,
+      odometerApplied: true,
+      createdAt: '2026-11-28T09:00:00.000Z',
+    },
+  ];
+
+  const monthlySame = calculateMonthlyReports(oneFill, [], bikeSameMonth, rides);
+  assert.equal(monthlySame.length, 1);
+  assert.equal(monthlySame[0].totalKm, 357, '316 + 41 manual km = 357 km in Nov');
+  assert.equal(monthlySame[0].avgMileage, 0);
+  assert.equal(monthlySame[0].costPerKm, 0);
+
+  const lifetimeSame = calculateLifetimeStats(bikeSameMonth, oneFill, [], rides);
+  assert.equal(lifetimeSame.totalDistance, 357);
+  assert.equal(lifetimeSame.avgMileage, 0);
+  assert.equal(lifetimeSame.costPerKm, 0);
+
+  // Case 2: Manual Update Odo happens in a brand-new month (2026-12) before any Dec fuel/GPS
+  const bikeNextMonth: Bike = {
+    ...bikeSameMonth,
+    lastOdometerUpdatedAt: '2026-12-02',
+  };
+  const monthlyNext = calculateMonthlyReports(oneFill, [], bikeNextMonth, rides);
+  const nov = monthlyNext.find((m) => m.monthKey === '2026-11');
+  const dec = monthlyNext.find((m) => m.monthKey === '2026-12');
+  assert.ok(nov);
+  assert.ok(dec);
+  assert.equal(nov.totalKm, 316, 'Nov retains 316 km up to Nov fuel entry');
+  assert.equal(dec.totalKm, 41, 'Dec receives the +41 km manual odometer increase');
+  assert.equal(dec.avgMileage, 0);
+  assert.equal(dec.costPerKm, 0);
+
+  // Case 3: Pure manual Update Odo with zero fuel entries and zero GPS rides
+  const bikeManualOnly: Bike = {
+    id: 'b_manual_only',
+    name: 'FZ-S',
+    model: '150cc',
+    initialOdometer: 5000,
+    currentOdometer: 5120,
+    createdAt: '2026-11-01',
+    lastOdometerUpdatedAt: '2026-11-29',
+  };
+  const monthlyOnly = calculateMonthlyReports([], [], bikeManualOnly, []);
+  assert.equal(monthlyOnly.length, 1);
+  assert.equal(monthlyOnly[0].totalKm, 120);
+  assert.equal(monthlyOnly[0].avgMileage, 0);
+  assert.equal(monthlyOnly[0].costPerKm, 0);
+
+  const lifetimeOnly = calculateLifetimeStats(bikeManualOnly, [], [], []);
+  assert.equal(lifetimeOnly.totalDistance, 120);
+  assert.equal(lifetimeOnly.avgMileage, 0);
+  assert.equal(lifetimeOnly.costPerKm, 0);
 });
 
 
